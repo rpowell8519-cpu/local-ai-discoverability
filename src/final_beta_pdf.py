@@ -15,6 +15,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from src.final_beta_report import change_since, comparable
+
 INK, TEAL, SLATE = colors.HexColor('#203c33'), colors.HexColor('#244b3b'), colors.HexColor('#4d5f56')
 CHALK, LIME, MIST = colors.HexColor('#f5f2e9'), colors.HexColor('#dae9a5'), colors.HexColor('#e7ecdf')
 RULE, PAPER, AMBER = colors.HexColor('#cbd1c3'), colors.HexColor('#fffdf8'), colors.HexColor('#f1e0bd')
@@ -186,6 +188,19 @@ class _Doc:
         return self.buffer.getvalue(), self.n
 
 
+def _times(n: Any) -> str:
+    return f"{n} time{'s' if n != 1 else ''}"
+
+
+def repeats_note(d: Mapping[str, Any]) -> str:
+    """Said wherever the earlier test sits beside this one and the two asked each question a different number of times."""
+    then, now = d.get('previous_repetitions'), d.get('repetitions')
+    if not then or not now or then == now:
+        return ''
+    return (f"The earlier test asked each question {_times(then)} on each AI tool and this test asked it {_times(now)}, "
+            'so the two are out of different numbers of answers. Read the change as a direction, not an exact comparison.')
+
+
 def _summary_lines(d: Mapping[str, Any]) -> list[str]:
     asked = [q for q in d['questions'] if q['complete']]
     lines = []
@@ -196,11 +211,14 @@ def _summary_lines(d: Mapping[str, Any]) -> list[str]:
     if absent:
         lines.append('<b>Absent:</b> ' + ', '.join(_e(q['label']).lower() for q in absent[:5])
                      + f" ({_of(0, sum(q['complete'] for q in absent))}).")
-    moved = [q for q in asked if q['previous'] and q['previous']['complete'] == q['complete']
-             and abs(q['recommended'] - q['previous']['recommended']) >= 3][:3]
+    moved = [q for q in asked if comparable(q, d.get('repetitions'), d.get('previous_repetitions'))
+             and abs(change_since(q)) >= 3][:3]
     if moved:
         lines.append('<b>Changed since the earlier test:</b> ' + '; '.join(
-            f"{_e(q['label']).lower()} {q['previous']['recommended']} to {q['recommended']} of {q['complete']}" for q in moved) + '.')
+            f"{_e(q['label']).lower()} {q['previous']['recommended']} to {q['recommended']} of {q['complete']}"
+            if q['previous']['complete'] == q['complete'] else
+            f"{_e(q['label']).lower()} {_of(q['previous']['recommended'], q['previous']['complete'])} to {_of(q['recommended'], q['complete'])}"
+            for q in moved) + '.')
     ahead = [c for c in d['competitors']['ai'] if not c['target'] and c['recommended'] > d['competitors']['target_recommended']][:3]
     if ahead:
         lines.append('<b>Who else:</b> ' + ', '.join(_e(c['name']) for c in ahead) + (' is' if len(ahead) == 1 else ' are') + ' recommended more often.')
@@ -237,7 +255,8 @@ def _understanding(doc: _Doc, d: Mapping[str, Any], asked: list[Mapping[str, Any
     doc.heading('What the test can and cannot tell us')
     doc.para('It shows how often you appeared for these questions on the test date. The questions reflect your priorities; they do not measure how often customers ask each question in the real world.')
     doc.para('The tests used automated connections to the AI tools, known as APIs. Answers may differ from those in their public apps. Location settings, personalisation, model changes and the wording of a question can affect comparability.')
-    doc.note(f'<b>Reading the figures:</b> "2 of {per_question or 9}" means the business was included in two test answers to that question. It does not mean two customers visited or booked. A business counts once per answer, however often its name appears.')
+    example = per_question or max((q['complete'] for q in asked), default=0) or 'N'
+    doc.note(f'<b>Reading the figures:</b> "2 of {example}" means the business was included in two test answers to that question. It does not mean two customers visited or booked. A business counts once per answer, however often its name appears.')
 
 
 def _render(d: Mapping[str, Any], total: int | None, make=None):
@@ -254,7 +273,9 @@ def _render(d: Mapping[str, Any], total: int | None, make=None):
               'How often the AI tools recommended you for the needs in your brief, who else they recommended, where they get their information, and what we would like to explore with you.')
     prev = d['previous_total']
     tiles = [(_of(d['recommended'], d['total']), 'All questions',
-              _date(d['test_date']) + (f". It was {_of(prev['recommended'], prev['complete'])} earlier" if prev and prev['all_questions'] else ''))]
+              _date(d['test_date']) + (f". It was {_of(prev['recommended'], prev['complete'])} earlier"
+                                       + (f", asked {_times(d['previous_repetitions'])} a tool" if repeats_note(d) else '')
+                                       if prev and prev['all_questions'] else ''))]
     if best and best['recommended']:
         tiles.append((_of(best['recommended'], best['complete']), best['label'], 'Your strongest question'))
     else:
@@ -271,7 +292,8 @@ def _render(d: Mapping[str, Any], total: int | None, make=None):
               [[_e(p['name']), f"{_of(p['recommended'], p['complete'])} answers"] + ([f"{_of(p['cited_own'], p['complete'])} answers"] if has_cites else [])
                for p in d['providers']], [.42, .29, .29] if has_cites else [.5, .5], 10)
     doc.note(f"{len(asked)} questions, {len(d['providers'])} AI tools, {d['repetitions']} repeats each"
-             + (', live web search on.' if d['web_search'] else ', web search off.'))
+             + (', live web search on.' if d['web_search'] else ', web search off.')
+             + (' ' + repeats_note(d) if repeats_note(d) and d['previous_total'] else ''))
 
     _understanding(doc, d, asked)
 
@@ -297,7 +319,9 @@ def _render(d: Mapping[str, Any], total: int | None, make=None):
     else:
         doc.callout('Named versus recommended', f"{_e(short)} was named in {d['named']} answers and recommended in {d['recommended']}. In the other {d['named'] - d['recommended']} it was mentioned without being one of the suggestions.", 'lime')
     if has_prev:
-        doc.note(f"\"Earlier\" is the same question in the test of {_date(d['previous_date'])}, counted by matching your business name in the answers.")
+        doc.note((f"\"Earlier\" is the same question in the test of {_date(d['previous_date'])}" if d['previous_date']
+                  else '"Earlier" is the same question in an earlier test')
+                 + ', counted by matching your business name in the answers.' + (' ' + repeats_note(d) if repeats_note(d) else ''))
 
     comp = d['competitors']
     doc.start('04 / Who else appears', "Your list, and the AI's list.", f"Recommendations across the {comp['total']} answers.")
@@ -416,7 +440,9 @@ def _render(d: Mapping[str, Any], total: int | None, make=None):
 
     doc.start('Reference / 09', 'Tests, counting and limits.', 'How the figures in this report were produced.')
     doc.table(['Test', 'Date', 'Size'], [['Current test', _date(d['test_date']), f"{len(asked)} questions, {d['total']} answers"]]
-              + ([['Earlier comparison', _date(d['previous_date']), 'The same questions, where they were asked']] if d['previous_date'] else []), [.34, .30, .36], 9.8)
+              + ([['Earlier comparison', _date(d['previous_date']), 'The same questions, where they were asked'
+                   + (f"; each asked {_times(d['previous_repetitions'])} per AI tool" if repeats_note(d) else '')]]
+                 if d['previous_date'] else []), [.34, .30, .36], 9.8)
     doc.heading('How the figures were counted')
     doc.para('AI tools used: ' + ', '.join(f"{_e(k)} ({_e(v)})" if v else _e(k) for k, v in d['models'].items()) + '. '
              + f"Each was asked every question {d['repetitions']} times" + (' with live web search on' if d['web_search'] else '')

@@ -142,6 +142,12 @@ def project_test(rows: Iterable[Mapping[str, Any]], decisions: Mapping[str, Any]
     prompt_sets = {clean(text): clean(name) for text, name in dict(decisions.get("prompt_sets") or {}).items()}
     # A caution the operator wants read with a prompt's figures, e.g. answers about plant nurseries.
     prompt_notes = {clean(text): " ".join(str(note).split()) for text, note in dict(decisions.get("prompt_notes") or {}).items() if str(note or "").strip()}
+    # Times each prompt was asked on each AI tool: its runs' repeats, added up when a test day joins two runs that
+    # asked it. Published so the website can say how many times each test asked, and when that changed.
+    run_repeats: dict[str, dict[str, int]] = defaultdict(dict)
+    for row in rows:
+        if _positive(row.get("repeat_count")):
+            run_repeats[clean(row.get("prompt_text"))][str(row.get("run_id") or "")] = int(row["repeat_count"])
     by_prompt: dict[str, list[dict[str, Any]]] = defaultdict(list)
     order: dict[str, tuple[int, int]] = {}
     for row in rows:
@@ -178,10 +184,20 @@ def project_test(rows: Iterable[Mapping[str, Any]], decisions: Mapping[str, Any]
             "sources": [{"domain": d, "answers": c} for d, c in sorted(sources.items(), key=lambda i: (-i[1], i[0]))[:MAX_SOURCES]],
             "own_site_answers": own_cited, "answers_with_sources": citing,
             **({"note": prompt_notes[text]} if text in prompt_notes else {}),
+            **({"repeats": sum(run_repeats[text].values())} if run_repeats.get(text) else {}),
         })
     if not prompts:
         raise ValueError("This test has no completed answers to publish.")
-    return {"version": VERSION, "tested_on": tested_on, "models": dict(models or {}), "prompts": prompts}
+    repeats = {p.get("repeats") for p in prompts}
+    return {"version": VERSION, "tested_on": tested_on, "models": dict(models or {}), "prompts": prompts,
+            **({"repeats": repeats.pop()} if len(repeats) == 1 and None not in repeats else {})}
+
+
+def _positive(value: Any) -> bool:
+    try:
+        return int(value) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 PLAN_STATUSES = {"proposed": "Proposed", "agreed": "Agreed", "in_progress": "In progress", "done": "Done", "not_doing": "Not doing"}

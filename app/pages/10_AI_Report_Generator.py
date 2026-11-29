@@ -122,7 +122,14 @@ from src.poc_audit_generic import (  # noqa: E402
 from src.report_audit_candidates import load_report_candidates  # noqa: E402
 from src.business_lookup import near_misses, search_businesses  # noqa: E402
 from src.report_business_records import load_business_records  # noqa: E402
-from src.report_runner import DEFAULT_MODELS, MAX_RUN_QUESTIONS, build_call_plan, prompt_records  # noqa: E402
+from src.report_runner import (  # noqa: E402
+    DEFAULT_MODELS,
+    DEFAULT_REPEATS,
+    MAX_RUN_QUESTIONS,
+    REPEAT_OPTIONS,
+    build_call_plan,
+    prompt_records,
+)
 from src.business_matching import (  # noqa: E402
     TARGET_KEY,
     UndecidedNamesError,
@@ -1109,11 +1116,13 @@ if next_step["key"] == "benchmark":
     ].copy()
     ai_controls = st.columns(3)
     with ai_controls[0]:
+        # The choices are shared with the report runner (REPEAT_OPTIONS in src/report_runner.py).
         repetitions = st.selectbox(
-            "Repetitions per question",
-            options=[1, 2, 3],
-            index=2,
-            help="Three repetitions give a more reliable view of variable AI answers.",
+            "Times each question is asked on each AI tool",
+            options=list(REPEAT_OPTIONS),
+            index=list(REPEAT_OPTIONS).index(DEFAULT_REPEATS),
+            help="1 is a quick check, 3 is the standard test, 5 gives a closer look at how much AI answers vary. "
+            "Each extra repeat is paid for on every AI tool.",
         )
     api_keys = {
         "OpenAI": secret_value("OPENAI_API_KEY"),

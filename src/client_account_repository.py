@@ -29,8 +29,9 @@ def load_answers(run_ids: Iterable[str], *, engine=None) -> list[dict[str, Any]]
     with (engine or get_engine()).connect() as connection:
         rows = connection.execute(text("""
             select res.run_id::text, q.prompt_text, q.base_prompt_order, res.provider, res.model, res.status,
-                   res.response_complete, res.raw_response, res.report_metadata
+                   res.response_complete, res.raw_response, res.report_metadata, run.repeat_count
             from ai_visibility_results res join ai_visibility_queries q on q.id = res.query_id
+            join ai_visibility_runs run on run.id = res.run_id
             where res.run_id = any(:runs)
             order by q.base_prompt_order, q.repeat_index, res.provider
         """).bindparams(bindparam("runs", type_=ARRAY(UUID(as_uuid=False)))), {"runs": run_ids}).mappings().all()

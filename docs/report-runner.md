@@ -57,6 +57,20 @@ python -m src.run_report run <place-id> --approve <CODE>      # gate 2 approved:
 python -m src.run_report status <place-id>                    # read-only
 ```
 
+## How many times each question is asked
+
+Each question is asked 1, 3 or 5 times on each AI tool: 1 for a quick check, 3 as the standard test
+(the default) and 5 for a closer look at how much the answers vary. `plan` and `run` take
+`--repeats 1|3|5`; the run-found-report skill asks Rob which before showing the plan. The report
+generator page offers the same choices. They are set once, as `REPEAT_OPTIONS` and `DEFAULT_REPEATS` in
+`src/report_runner.py`, so a different set of choices is a one-line change there. The number of repeats
+is part of the approval code. Calls scale with it: 10 questions are 30, 90 or 150 paid calls.
+
+A re-test keeps its baseline's number of repeats unless `--repeats` asks for another (an older baseline
+with 2 repeats can still be repeated as it was). A different number is listed under "Read before
+approving". Comparing a 5-repeat test with a 3-repeat one is directional, not like-for-like: Final Beta and
+the client account graphs say how many times each test asked each question when they differ.
+
 ## Re-tests
 
 A re-test repeats earlier tests exactly instead of rebuilding them from the saved brief:

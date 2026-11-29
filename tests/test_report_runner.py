@@ -5,8 +5,10 @@ No database and no AI tool is used: every write and paid call is a recorded fake
 
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
 from src import report_runner as runner
@@ -102,7 +104,9 @@ class PromptRecordsTests(unittest.TestCase):
 
     def test_the_page_uses_the_shared_helpers(self):
         page = (REPO / "app" / "pages" / "10_AI_Report_Generator.py").read_text()
-        self.assertIn("from src.report_runner import DEFAULT_MODELS, MAX_RUN_QUESTIONS, build_call_plan, prompt_records", page)
+        self.assertIn("from src.report_runner import (  # noqa: E402\n    DEFAULT_MODELS,", page)
+        self.assertIn("options=list(REPEAT_OPTIONS),", page)
+        self.assertIn("index=list(REPEAT_OPTIONS).index(DEFAULT_REPEATS),", page)
         self.assertIn("build_call_plan(query_records, available_providers)", page)
         self.assertNotIn('"source": "owner_brief",', page)
         self.assertIn("load_business_records()", page)
@@ -246,7 +250,7 @@ class PlanTests(unittest.TestCase):
         base = runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS).approval_code
         self.assertEqual(base, runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS).approval_code)
         variants = [
-            runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS, repeats=2),
+            runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS, repeats=5),
             runner.plan_run(saved=saved_revision(id="rev-uuid-2"), business=BUSINESS, settings=KEYS),
             runner.plan_run(saved=saved_revision(desired_searches=["Dentist in Hove for nervous patients?"]),
                             business=BUSINESS, settings=KEYS),
@@ -257,6 +261,44 @@ class PlanTests(unittest.TestCase):
         ]
         for plan in variants:
             self.assertNotEqual(plan.approval_code, base)
+
+
+class RepeatOptionsTests(unittest.TestCase):
+    """1 for a quick check, 3 as standard, 5 for a closer look; set in one place for the page and the runner."""
+
+    def test_the_offered_repeats(self):
+        self.assertEqual(runner.REPEAT_OPTIONS, (1, 3, 5))
+        self.assertEqual(runner.DEFAULT_REPEATS, 3)
+        self.assertIn(runner.DEFAULT_REPEATS, runner.REPEAT_OPTIONS)
+        self.assertEqual(runner.repeat_options_text(), "1, 3 or 5")
+        self.assertEqual(runner.repeat_options_text([3]), "3")
+
+    def test_each_offered_number_plans_its_calls_and_the_default_is_three(self):
+        self.assertEqual(runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS).repeats, 3)
+        for repeats in runner.REPEAT_OPTIONS:
+            plan = runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS, repeats=repeats)
+            self.assertEqual(plan.call_count, 2 * repeats * 3)
+            self.assertIn(f"Each question {repeats} times on", runner.describe_plan(plan))
+
+    def test_numbers_not_offered_are_refused(self):
+        for repeats in (0, 2, 4, 6):
+            with self.assertRaisesRegex(runner.PlanError, "Repeats must be 1, 3 or 5"):
+                runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS, repeats=repeats)
+
+    def test_a_retest_keeps_an_older_baselines_repeats(self):
+        old = runner.baseline_from_runs("PLACE1", [baseline_run("old2", ["Coworking in Brighton?"], repeats=2)])
+        plan = runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS, baseline=old)
+        self.assertEqual(plan.repeats, 2)
+        deeper = runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS, baseline=old, repeats=5)
+        self.assertIn("asked 5 times; the baseline asked it 2 times", " ".join(deeper.warnings))
+
+    def test_the_command_line_offers_the_same_numbers(self):
+        parser = run_report.build_parser()
+        for name in ("plan", "run"):
+            extra = ["--approve", "ABCD1234"] if name == "run" else []
+            self.assertEqual(parser.parse_args([name, "PLACE1", "--repeats", "5", *extra]).repeats, 5)
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args([name, "PLACE1", "--repeats", "2", *extra])
 
 
 class ApprovalAndRunTests(unittest.TestCase):
@@ -386,10 +428,10 @@ class RetestTests(unittest.TestCase):
     def test_what_is_not_like_for_like_is_listed(self):
         baseline = runner.baseline_from_runs("PLACE1", [self.second])
         changed = {**KEYS, "models": {**KEYS["models"], "Claude": "claude-newer"}}
-        plan = runner.plan_run(saved=self.saved, business=BUSINESS, settings=changed, baseline=baseline, repeats=2)
+        plan = runner.plan_run(saved=self.saved, business=BUSINESS, settings=changed, baseline=baseline, repeats=5)
         warnings = " ".join(plan.warnings)
         self.assertIn("Claude now uses claude-newer", warnings)
-        self.assertIn("asked 2 times; the baseline asked it 3 times", warnings)
+        self.assertIn("asked 5 times; the baseline asked it 3 times", warnings)
         self.assertIn("“Event spaces with childcare” names no place", warnings)
         self.assertIn("not comparable", warnings)
         self.assertIn("differ from the baseline", warnings)

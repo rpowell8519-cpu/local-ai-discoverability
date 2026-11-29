@@ -35,10 +35,16 @@ report generator. Rob makes every brief, identity, evidence and spend decision; 
 4. **Gate 1: the brief.** Show Rob, in plain words, the questions, areas and competitors, what would
    change, and anything that would stop being current. Ask: "Save this brief?" Only on a yes, run
    `brief <file> --save` (add `--replace-current` only if Rob agreed to what it replaces).
-5. **Show the plan.** `python -m src.run_report plan <place-id>` (read-only).
-6. **Gate 2: the spend.** Show Rob the number of paid calls, the tools, the location and each question's
+5. **Ask how many times, then show the plan.** Ask Rob: "How many times should each question be asked on
+   each AI tool: 1 (a quick check), 3 (standard) or 5 (a closer look)?" The choices are
+   `REPEAT_OPTIONS` in `src/report_runner.py`; offer exactly those. Never choose for him, and do not carry an
+   answer over from an earlier report. Then run `python -m src.run_report plan <place-id> --repeats <N>`
+   (read-only). For a re-test, the baseline's number is used unless Rob picks another; if he does, the plan
+   lists it under "Read before approving".
+6. **Gate 2: the spend.** Show Rob the number of paid calls, the times each question is asked, the tools, the location and each question's
    label and search intent, and say that search-tool charges may also apply. Ask him to approve this plan.
-   Only on a yes, run `python -m src.run_report run <place-id> --approve <CODE>` with the code `plan` printed.
+   Only on a yes, run `python -m src.run_report run <place-id> --approve <CODE> --repeats <N>` with the code and
+   number of repeats `plan` used (the line `plan` prints at the end is the exact command).
    A code works once: saving a brief or attaching a test makes a new revision, so the next run needs a fresh
    `plan` and a fresh approval. A refused code is never worked around.
 7. **Report the outcome** in one or two lines. If the test finished partial or failed, say so and point

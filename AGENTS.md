@@ -160,6 +160,23 @@ repeats, place-less questions before the Claude location fix). In Final Beta the
 attaching makes a new revision. Its writes carry `created_by = "report_runner"`. Steps 4 to 6 stay in the page
 until step 5's checks live in `src/`. Brief files hold client details and stay outside this repo.
 
+### Repeats per question: 1, 3 or 5 (added 29 November 2026)
+
+Rob, 29 November 2026: a test asks each question 1 time (quick check), 3 times (standard, the default) or 5 times
+(a closer look) on each AI tool. The choices are `REPEAT_OPTIONS` / `DEFAULT_REPEATS` in `src/report_runner.py`;
+the report generator's dropdown and `run_report --repeats` both read them, and the run-found-report skill asks Rob
+which before `plan`. Change the choices there and nowhere else. A re-test may keep an older baseline's repeats (e.g. 2).
+Comparing tests with different repeats is directional, which Rob accepted: it is allowed and annotated, not blocked.
+- Final Beta compares an earlier test with different repeats when both are complete in proportion
+  (`final_beta_report.comparable`; same repeats still need equal answer counts), scales "changed since" by answers
+  (`change_since`), and says the repeats differed beside every earlier figure (`final_beta_pdf.repeats_note`). The
+  earlier repeats come from `ai_visibility_runs.repeat_count`, read with the earlier answers.
+- Client accounts publish `repeats` per prompt (and for the test when all agree; summed when a test day joins two
+  runs that asked a prompt). No schema change: the payload is jsonb and the field is optional. The website
+  (found-brighton `lib/account/series.ts`) reads it, falls back to the most answers any tool gave for older tests,
+  labels each test's runs on the progress chart and prompt table when they differ, dashes the line between such
+  tests, and adds a plain note.
+
 ### Question limit per test (changed 11 October 2026)
 
 One AI Visibility run from the report generator may hold up to 20 questions (`MAX_RUN_QUESTIONS` in

@@ -41,6 +41,19 @@ from src.report_generator_readiness import normalise_owner_brief, owner_brief_mi
 
 # One paid test may hold this many questions. Only listed questions run; nothing fills the list up to it.
 MAX_RUN_QUESTIONS = 20
+# How many times each question is asked on each AI tool: 1 for a quick check, 3 as standard, 5 for a closer look.
+# The report generator page and the runner both offer exactly these, so change the choices here and nowhere else.
+REPEAT_OPTIONS = (1, 3, 5)
+DEFAULT_REPEATS = 3
+
+
+def repeat_options_text(options: Iterable[int] = REPEAT_OPTIONS) -> str:
+    """'1, 3 or 5', for messages."""
+
+    values = [str(v) for v in options]
+    return values[0] if len(values) == 1 else ", ".join(values[:-1]) + " or " + values[-1]
+
+
 # The same three tools and default models as the operator pages and the free-check worker.
 PROVIDERS = ("OpenAI", "Claude", "Gemini")
 DEFAULT_MODELS = {
@@ -570,9 +583,11 @@ def plan_run(
     if owner_brief_missing_fields({"known_for": saved.get("known_for"), "desired_searches": saved.get("desired_searches")}):
         raise PlanError("The saved brief is incomplete. Save a complete brief first.")
     if repeats is None:
-        repeats = baseline.repeats if baseline else 3
-    if repeats not in (1, 2, 3):
-        raise PlanError("Repeats must be 1, 2 or 3")
+        repeats = baseline.repeats if baseline else DEFAULT_REPEATS
+    # A re-test may keep its baseline's repeats even if that number is no longer offered (e.g. an old 2-repeat test).
+    allowed = sorted(set(REPEAT_OPTIONS) | ({baseline.repeats} if baseline else set()))
+    if int(repeats) not in allowed:
+        raise PlanError(f"Repeats must be {repeat_options_text(allowed)}")
     if baseline is not None:
         rows = baseline.rows
     elif rows is None:
@@ -620,7 +635,7 @@ def describe_plan(plan: RunPlan) -> str:
     lines = [
         f"Business: {plan.business_name} ({plan.google_place_id})",
         f"Brief revision: {plan.revision}",
-        *([f"Re-test of: {', '.join(r[:8] for r in plan.baseline_run_ids)} (same questions, location and repeats)"]
+        *([f"Re-test of: {', '.join(r[:8] for r in plan.baseline_run_ids)} (same questions and location)"]
           if plan.baseline_run_ids else []),
         f"Customer location given to the AI tools: {plan.location}",
         f"Questions ({len(plan.prompts)}), each with its label and search intent:",

@@ -248,3 +248,66 @@ def test_chosen_earlier_tests_replace_the_automatic_choice(synthetic, monkeypatc
     # Choosing tests without ticking the comparison still leaves the earlier test out.
     repo.assemble_final_beta(summary, payload, revision, {"primary_group": "generic"}, compare_run_ids=["30f9160b"])
     assert len(chosen) == 1
+
+
+def _earlier(summary, per_question, repeats, listed_first=0):
+    """An earlier test's answers to every current question; the first question lists the client `listed_first` times."""
+    rows = []
+    for i, question in enumerate(summary["questions"]):
+        for n in range(per_question):
+            text = "1. **Example Salon** - colour" if i == 0 and n < listed_first else "1. **Another Salon**"
+            rows.append({**answer(question["text"], text), "repeat_count": repeats})
+    return rows
+
+
+def _pdf_text(data):
+    from pypdf import PdfReader
+    return " ".join(" ".join((p.extract_text() or "").split()) for p in PdfReader(io.BytesIO(render_final_beta_pdf(data))).pages)
+
+
+def test_an_earlier_test_with_fewer_repeats_is_compared_and_the_difference_is_said(synthetic):
+    """Rob, 29 November 2026: a 5-repeat test may be set beside a 3-repeat one as a direction, with a note saying so."""
+    _, summary = synthetic  # 2 repeats on 3 tools: 6 answers a question
+    data = build(synthetic, previous_rows=_earlier(summary, 3, 1), previous_date="2026-09-01")
+    assert data["repetitions"] == 2 and data["previous_repetitions"] == 1
+    assert data["previous_date"] is not None
+    total = data["previous_total"]
+    assert (total["complete"], total["now_complete"], total["all_questions"]) == (12, 24, True)
+    first = next(q for q in data["questions"] if q["text"] == summary["questions"][0]["text"])
+    assert first["previous"] == {"recommended": 0, "complete": 3}
+    assert any(line.endswith("0 of 3 in the earlier test, 6 of 6 now.") for line in data["investigate"])
+    text = _pdf_text(data)
+    assert "The earlier test asked each question 1 time on each AI tool and this test asked it 2 times" in text
+    assert "a direction, not an exact comparison" in text
+    assert "0 of 12 earlier, asked 1 time a tool" in text
+    assert "each asked 1 time per AI tool" in text
+
+
+def test_the_same_repeats_compare_as_before_without_a_note(synthetic):
+    _, summary = synthetic
+    data = build(synthetic, previous_rows=_earlier(summary, 6, 2, listed_first=6), previous_date="2026-09-01")
+    assert data["previous_repetitions"] == 2 and data["previous_total"]["complete"] == 24
+    assert "exact comparison" not in _pdf_text(data)
+
+
+def test_an_incomplete_earlier_test_is_still_not_compared(synthetic):
+    _, summary = synthetic
+    # 2 repeats then as now, but only 3 of 6 answers came back: not a full test, so no total and no date.
+    partial = build(synthetic, previous_rows=_earlier(summary, 3, 2), previous_date="2026-09-01")
+    assert partial["previous_total"] is None and partial["previous_date"] is None
+    # Earlier repeats unknown (rows saved without them): only equal answer counts compare, as before.
+    unknown = [{k: v for k, v in row.items() if k != "repeat_count"} for row in _earlier(summary, 3, 1)]
+    assert build(synthetic, previous_rows=unknown, previous_date="2026-09-01")["previous_total"] is None
+    text = _pdf_text(partial)
+    assert '"Earlier" is the same question in an earlier test' in text
+
+
+def test_comparable_and_change_since():
+    from src.final_beta_report import change_since, comparable, previous_repetitions
+    q = {"complete": 15, "recommended": 6, "previous": {"complete": 9, "recommended": 3}}
+    assert comparable(q, 5, 3) and not comparable(q, 5, None) and not comparable(q, 3, 3)
+    assert change_since(q) == 1.0
+    assert not comparable({**q, "previous": {"complete": 8, "recommended": 3}}, 5, 3)
+    assert previous_repetitions([{"repeat_count": 3}, {"repeat_count": 3}]) == 3
+    assert previous_repetitions([{"repeat_count": 3}, {"repeat_count": 5}]) is None
+    assert previous_repetitions([{}]) is None and previous_repetitions(None) is None

@@ -64,3 +64,19 @@ def test_plan_actions_are_numbered_titled_and_given_a_known_status():
     assert [(a["number"], a["title"], a["status"]) for a in actions] == [("01", "Name the service", "done"), ("02", "Listings", "proposed")]
     with pytest.raises(ValueError):
         clean_plan_actions([{"title": " "}])
+
+
+def test_repeats_are_published_per_prompt_and_for_the_test_when_they_agree():
+    """The website says how many times each test asked each prompt on each AI tool (Rob, 29 November 2026)."""
+    def asked(question, run, repeats):
+        return {**answer(question, "openai", ["WRAP"]), "run_id": run, "repeat_count": repeats}
+
+    same = project_test([asked("Coworking in Brighton", "r1", 5), asked("Desks in Hove", "r1", 5)], DECISIONS, tested_on="x")
+    assert [p["repeats"] for p in same["prompts"]] == [5, 5] and same["repeats"] == 5
+    # Two runs joined into one test day: a prompt asked in both was asked 3 + 3 times on each tool.
+    joined = project_test([asked("Coworking in Brighton", "r1", 3), asked("Coworking in Brighton", "r2", 3),
+                           asked("Desks in Hove", "r2", 3)], DECISIONS, tested_on="x")
+    assert [p["repeats"] for p in joined["prompts"]] == [6, 3] and "repeats" not in joined
+    # Rows without repeats (as built before this change) publish exactly as before.
+    plain = project_test([answer("Coworking in Brighton", "openai", ["WRAP"])], DECISIONS, tested_on="x")
+    assert "repeats" not in plain and "repeats" not in plain["prompts"][0]
