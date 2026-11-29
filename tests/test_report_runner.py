@@ -352,6 +352,44 @@ class ApprovalAndRunTests(unittest.TestCase):
         self.assertIn("Resume/retry", outcome.message)
 
 
+class OperatorTests(unittest.TestCase):
+    """Rob or Luis may approve and run; every write records which (Rob, 29 November 2026)."""
+
+    def test_the_operator_comes_from_the_flag_or_the_environment(self):
+        self.assertEqual(runner.resolve_operator("Luis", environ={}), "luis")
+        self.assertEqual(runner.resolve_operator(None, environ={"FOUND_OPERATOR": "rob"}), "rob")
+        self.assertEqual(runner.resolve_operator("luis", environ={"FOUND_OPERATOR": "rob"}), "luis")
+        with self.assertRaisesRegex(runner.PlanError, "--operator rob|luis"):
+            runner.resolve_operator(None, environ={})
+        with self.assertRaisesRegex(runner.PlanError, "Unknown operator"):
+            runner.resolve_operator(None, environ={"FOUND_OPERATOR": "someone"})
+        self.assertEqual(runner.created_by_for("luis"), "report_runner:luis")
+
+    def test_the_attached_test_records_who_ran_it(self):
+        fake = FakeDeps()
+        plan = runner.plan_run(saved=saved_revision(), business=BUSINESS, settings=KEYS)
+        runner.execute_plan(plan, business=BUSINESS, business_records=[BUSINESS], settings=KEYS,
+                            saved=saved_revision(), deps=fake.deps, created_by=runner.created_by_for("luis"))
+        self.assertEqual(fake.calls[-1][1]["created_by"], "report_runner:luis")
+
+    def test_writes_ask_for_the_operator_and_read_only_commands_do_not(self):
+        parser = run_report.build_parser()
+        self.assertEqual(parser.parse_args(["run", "P", "--approve", "C", "--operator", "luis"]).operator, "luis")
+        self.assertEqual(parser.parse_args(["brief", "f.toml", "--save", "--operator", "rob"]).operator, "rob")
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["run", "P", "--approve", "C", "--operator", "someone"])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["plan", "P", "--operator", "rob"])  # plan pays for nothing and records nothing
+
+    def test_run_stops_before_any_lookup_when_nobody_is_named(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(run_report, "_plan") as plan:
+            self.assertEqual(run_report.main(["run", "PLACE1", "--approve", "ABCD1234"]), 2)
+            plan.assert_not_called()
+
+
 class StatusAndCommandLineTests(unittest.TestCase):
     def test_next_step_follows_the_saved_state(self):
         self.assertIn("brief <file> --save", runner.describe_status(None, None))
