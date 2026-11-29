@@ -3,8 +3,8 @@
     python -m src.run_report find "Business name"           # read-only: find the Google listing
     python -m src.run_report brief path/to/brief.toml       # read-only: check the brief, show what would change
     python -m src.run_report brief path/to/brief.toml --save [--replace-current]
-    python -m src.run_report plan <place-id> [--repeats 3]  # read-only: the paid test and its approval code
-    python -m src.run_report run <place-id> --approve CODE [--repeats 3] [--again]   # PAID
+    python -m src.run_report plan <place-id> [--repeats 1|3|5]  # read-only: the paid test and its approval code
+    python -m src.run_report run <place-id> --approve CODE [--repeats 1|3|5] [--again]   # PAID
     python -m src.run_report plan <place-id> --like <test-id> [--like <test-id>]    # a re-test of earlier tests
     python -m src.run_report status <place-id>              # read-only
 
@@ -205,8 +205,9 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("place_id")
-        p.add_argument("--repeats", type=int, default=None, choices=(1, 2, 3),
-                       help="Default 3, or the baseline's for a re-test")
+        p.add_argument("--repeats", type=int, default=None, choices=runner.REPEAT_OPTIONS,
+                       help=f"Times each question is asked on each AI tool: {runner.repeat_options_text()} "
+                            f"(default {runner.DEFAULT_REPEATS}, or the baseline's for a re-test)")
         p.add_argument("--like", action="append", default=[], metavar="TEST_ID",
                        help="Re-test: repeat this earlier test's questions, location and repeats (repeatable)")
         if name == "run":

@@ -376,15 +376,16 @@ def _merge_actions(approved: Iterable[Mapping[str, Any]]) -> list[dict[str, str]
 
 
 def things_to_investigate(questions: list[dict[str, Any]], sources: Mapping[str, Any] | None,
-                          actioned: Iterable[str] = ()) -> list[str]:
+                          actioned: Iterable[str] = (), *, repetitions: Any = None,
+                          earlier_repetitions: Any = None) -> list[str]:
     """Plain observations worth a closer look. They restate the measurements; they are not advice."""
     asked = [q for q in questions if q["complete"]]
     out = []
     absent = [q["label"] for q in asked if q["recommended"] == 0]
     if absent:
         out.append("Not named in any answer for: " + _join(absent) + ".")
-    moved = [q for q in asked if q["previous"] and q["previous"]["complete"] == q["complete"]
-             and abs(q["recommended"] - q["previous"]["recommended"]) >= max(3, q["complete"] // 3)]
+    moved = [q for q in asked if comparable(q, repetitions, earlier_repetitions)
+             and abs(change_since(q)) >= max(3, q["complete"] // 3)]
     for q in moved[:3]:
         out.append(f"{q['label']}: {q['previous']['recommended']} of {q['previous']['complete']} in the earlier test, "
                    f"{q['recommended']} of {q['complete']} now.")
@@ -404,6 +405,43 @@ def things_to_investigate(questions: list[dict[str, Any]], sources: Mapping[str,
 def _join(items: Sequence[str]) -> str:
     items = [str(i) for i in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _repeats(value: Any) -> int | None:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def previous_repetitions(rows: Iterable[Mapping[str, Any]] | None) -> int | None:
+    """How many times the earlier test(s) asked each question on each tool, when the rows say and agree."""
+    found = {_repeats(row.get("repeat_count")) for row in rows or ()}
+    found.discard(None)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def comparable(question: Mapping[str, Any], repetitions: Any = None, earlier_repetitions: Any = None) -> bool:
+    """Whether a question's earlier count can sit beside today's.
+
+    With the same number of repeats, both tests must have the same number of completed answers, as before. When
+    the repeats differ (a 3-repeat test re-run with 5, say), the answers must be complete in the same proportion,
+    so the comparison is of two full tests. It is then directional: the reader is told the repeats differed.
+    """
+    earlier = question.get("previous")
+    if not earlier or not question.get("complete"):
+        return False
+    now, then = _repeats(repetitions), _repeats(earlier_repetitions)
+    if now and then and now != then:
+        return int(earlier["complete"]) * now == int(question["complete"]) * then
+    return int(earlier["complete"]) == int(question["complete"])
+
+
+def change_since(question: Mapping[str, Any]) -> float:
+    """Today's count minus the earlier one, with the earlier count scaled to today's number of answers."""
+    earlier = question["previous"]
+    return question["recommended"] - earlier["recommended"] * question["complete"] / earlier["complete"]
 
 
 def build_final_beta_report(
@@ -437,24 +475,32 @@ def build_final_beta_report(
     providers.sort(key=lambda p: (-p["recommended"], p["name"]))
     total = sum(q["complete"] for q in asked)
     recommended = sum(q["recommended"] for q in asked)
-    comparable = [q for q in asked if q["previous"] and q["previous"]["complete"] == q["complete"]]
+    repetitions = summary.get("repetitions")
+    earlier_repetitions = previous_repetitions(previous_rows)
+    compared = [q for q in asked if comparable(q, repetitions, earlier_repetitions)]
     reviews = summarise_reviews(review_records, review_themes, today=today, google_total=google_total,
                                 google_rating=google_rating, quote_ids=quote_ids)
     if reviews:
         reviews["comparison"] = compare_reviews(review_records, comparison_reviews, review_themes, target_total=google_total)
     return {
         "version": VERSION, "business": summary["business_name"], "short_name": summary.get("short_name") or summary["business_name"],
-        "location": summary.get("location"), "test_date": _date(summary.get("audit_date")), "previous_date": _date(previous_date) if comparable else None,
-        "web_search": bool(summary.get("web_search_enabled")), "repetitions": summary.get("repetitions"),
+        "location": summary.get("location"), "test_date": _date(summary.get("audit_date")), "previous_date": _date(previous_date) if compared else None,
+        "web_search": bool(summary.get("web_search_enabled")), "repetitions": repetitions,
+        # The earlier test's repeats, when known. A different number is said wherever the two tests sit side by side.
+        "previous_repetitions": earlier_repetitions if compared else None,
         "total": total, "recommended": recommended, "named": sum(q["named"] for q in asked),
-        "previous_total": ({"recommended": sum(q["previous"]["recommended"] for q in comparable), "complete": sum(q["complete"] for q in comparable),
-                            "now": sum(q["recommended"] for q in comparable), "all_questions": len(comparable) == len(asked)} if comparable else None),
+        "previous_total": ({"recommended": sum(q["previous"]["recommended"] for q in compared),
+                            # The earlier test's own answers: with different repeats, these differ from today's.
+                            "complete": sum(q["previous"]["complete"] for q in compared),
+                            "now": sum(q["recommended"] for q in compared), "now_complete": sum(q["complete"] for q in compared),
+                            "all_questions": len(compared) == len(asked)} if compared else None),
         "questions": questions, "providers": providers, "competitors": build_competitors(summary), "sources": sources,
         "reviews": reviews, "priorities": [str(p) for p in owner_priorities if str(p).strip()],
         "actions": _merge_actions(approved_actions),
         "observations": [{"title": str(a.get("title") or ""), "text": str(a.get("observation") or "")}
                          for a in approved_findings if str(a.get("title") or "").strip() and str(a.get("observation") or "").strip()],
         "investigate": things_to_investigate(questions, sources if sources["available"] else None,
-                                             actioned={str(a.get("signal") or "") for a in approved_actions}),
+                                             actioned={str(a.get("signal") or "") for a in approved_actions},
+                                             repetitions=repetitions, earlier_repetitions=earlier_repetitions),
         "models": {p["name"]: p.get("model") for p in summary["providers"]},
     }

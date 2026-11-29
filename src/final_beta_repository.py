@@ -63,8 +63,9 @@ def load_previous_run(place_id: str, run_id: str, question_texts: list[str], *, 
         if not earlier:
             return [], None
         rows = connection.execute(text("""
-            select q.prompt_text, r.raw_response, r.status, r.response_complete
+            select q.prompt_text, r.raw_response, r.status, r.response_complete, v.repeat_count
             from public.ai_visibility_results r join public.ai_visibility_queries q on q.id = r.query_id
+            join public.ai_visibility_runs v on v.id = r.run_id
             where r.run_id = :run and q.prompt_text = any(:texts)
         """), {"run": earlier[0], "texts": question_texts}).mappings().all()
     return [dict(row) for row in rows], earlier[1]
@@ -133,8 +134,9 @@ def load_previous_runs(place_id: str, run_id: str, question_texts: list[str], ru
     chosen, started_at = choose_earlier_runs(list_earlier_runs(place_id, run_id, question_texts, engine=engine), run_ids)
     with engine.connect() as connection:
         rows = connection.execute(text("""
-            select q.prompt_text, r.raw_response, r.status, r.response_complete
+            select q.prompt_text, r.raw_response, r.status, r.response_complete, v.repeat_count
             from public.ai_visibility_results r join public.ai_visibility_queries q on q.id = r.query_id
+            join public.ai_visibility_runs v on v.id = r.run_id
             where r.run_id = any(cast(:runs as uuid[])) and q.prompt_text = any(:texts)
         """), {"runs": chosen, "texts": question_texts}).mappings().all()
     return [dict(row) for row in rows], started_at
