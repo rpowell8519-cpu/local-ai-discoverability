@@ -2,7 +2,7 @@
 
 Runs a client report's brief and paid AI Visibility test from the command line, so the setup no
 longer needs the report generator's screens. It is meant to be driven by Claude Code with the
-`run-found-report` skill (`.claude/skills/run-found-report/SKILL.md`), stopping for Rob at each gate.
+`run-found-report` skill (`.claude/skills/run-found-report/SKILL.md`), stopping for the operator at each gate.
 
 **v1 covers steps 1 to 3** of the report generator: the owner brief, the paid test and attaching it.
 Website and review evidence (step 4), the review (step 5) and generating Final Beta (step 6) stay in
@@ -19,7 +19,25 @@ Nothing is re-implemented. Both use:
 - the business list query (`src/report_business_records.py`);
 - `resolve_run_location`, so there is still no default location.
 
-Revisions the runner writes carry `created_by = "report_runner"`.
+Revisions the runner writes carry `created_by = "report_runner:<operator>"`.
+
+## Operators: who may run it
+
+Rob and Luis (`OPERATORS` in `src/report_runner.py`; add a person there). Rob agreed on 29 November 2026 that
+Luis may approve spend, on the same API keys and payment methods. `brief --save` and `run` need the operator,
+from `--operator rob|luis` or `FOUND_OPERATOR` (set it once in your shell or `.env`); read-only commands do not.
+Each saved brief and attached test records who did it (`report_runner:luis`), and `status` shows it. One
+person's approval code is not reused by the other: it works once, and a save by either makes a new revision.
+
+Setting up a second machine:
+
+1. Clone this repository and install `requirements.txt` in a virtual environment.
+2. Copy `DATABASE_URL` into an ignored `.env`. It is full access to the live database: share it through a
+   password manager, never in chat, email or the repository.
+3. Put the same `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` in the environment or the ignored
+   `.streamlit/secrets.toml`, shared the same way, and set `FOUND_OPERATOR`.
+4. Keep briefs in a private shared folder (not this public repository), e.g. one synced to `~/found-briefs/`.
+5. Open Claude Code in the repository; the `run-found-report` skill loads from `.claude/skills/`.
 
 ## Settings
 
@@ -61,7 +79,7 @@ python -m src.run_report status <place-id>                    # read-only
 
 Each question is asked 1, 3 or 5 times on each AI tool: 1 for a quick check, 3 as the standard test
 (the default) and 5 for a closer look at how much the answers vary. `plan` and `run` take
-`--repeats 1|3|5`; the run-found-report skill asks Rob which before showing the plan. The report
+`--repeats 1|3|5`; the run-found-report skill asks the operator which before showing the plan. The report
 generator page offers the same choices. They are set once, as `REPEAT_OPTIONS` and `DEFAULT_REPEATS` in
 `src/report_runner.py`, so a different set of choices is a one-line change there. The number of repeats
 is part of the approval code. Calls scale with it: 10 questions are 30, 90 or 150 paid calls.

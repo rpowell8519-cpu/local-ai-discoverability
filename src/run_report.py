@@ -2,15 +2,16 @@
 
     python -m src.run_report find "Business name"           # read-only: find the Google listing
     python -m src.run_report brief path/to/brief.toml       # read-only: check the brief, show what would change
-    python -m src.run_report brief path/to/brief.toml --save [--replace-current]
+    python -m src.run_report brief path/to/brief.toml --save --operator rob|luis [--replace-current]
     python -m src.run_report plan <place-id> [--repeats 1|3|5]  # read-only: the paid test and its approval code
-    python -m src.run_report run <place-id> --approve CODE [--repeats 1|3|5] [--again]   # PAID
+    python -m src.run_report run <place-id> --approve CODE --operator rob|luis [--repeats 1|3|5] [--again]   # PAID
     python -m src.run_report plan <place-id> --like <test-id> [--like <test-id>]    # a re-test of earlier tests
     python -m src.run_report status <place-id>              # read-only
 
 Settings: DATABASE_URL as for the app (.env); API keys and models from the environment or the
 app's ignored .streamlit/secrets.toml. Brief files hold client details: keep them outside this
-public repository (docs/report-runner.md). Writes are recorded with created_by = "report_runner".
+public repository (docs/report-runner.md). Writes need the operator (--operator, or FOUND_OPERATOR) and are
+recorded with created_by = "report_runner:<operator>".
 """
 
 from __future__ import annotations
@@ -88,13 +89,15 @@ def cmd_brief(args: argparse.Namespace) -> int:
     if at_risk and not args.replace_current:
         print("Not saved. Add --replace-current to save over current work.")
         return 2
+    operator = runner.resolve_operator(args.operator)
     from src.report_audit_repository import save_owner_brief_revision
 
     arguments = brief.save_arguments()
     # The report uses the listing's own name, as the page does.
     arguments["target_business_name"] = str(business["business_name"])
-    revision = save_owner_brief_revision(**arguments, created_by=runner.CREATED_BY)
-    print(f"Saved as brief revision {revision['revision']}. Next: python -m src.run_report plan {brief.google_place_id}")
+    revision = save_owner_brief_revision(**arguments, created_by=runner.created_by_for(operator))
+    print(f"Saved as brief revision {revision['revision']} by {runner.OPERATORS[operator]}. "
+          f"Next: python -m src.run_report plan {brief.google_place_id}")
     return 0
 
 
@@ -155,17 +158,18 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    operator = runner.resolve_operator(args.operator)  # before anything is loaded or paid for
     plan, business, records, saved, settings = _plan(args)
     deps = runner.default_run_deps()
     runner.check_approval(plan, args.approve, again=args.again, deps=deps)
-    print(f"Running {plan.call_count} paid calls for {plan.business_name}…")
+    print(f"Running {plan.call_count} paid calls for {plan.business_name}, approved by {runner.OPERATORS[operator]}…")
 
     def progress(done: int, total: int) -> None:
         print(f"  {done} of {total} calls", end="\r", flush=True)
 
     outcome = runner.execute_plan(
         plan, business=business, business_records=records, settings=settings, saved=saved, deps=deps,
-        progress=progress,
+        progress=progress, created_by=runner.created_by_for(operator),
     )
     print()
     print(f"Test {outcome.run_id}: {outcome.status}")
@@ -197,6 +201,8 @@ def build_parser() -> argparse.ArgumentParser:
     brief.add_argument("--save", action="store_true", help="Save the brief as a new revision (gate 1 approved)")
     brief.add_argument("--replace-current", action="store_true",
                        help="Allow saving over an attached test or saved review decisions")
+    brief.add_argument("--operator", choices=tuple(runner.OPERATORS), default=None,
+                       help=f"Who approved and is saving this brief (default: ${runner.OPERATOR_ENV})")
     brief.set_defaults(func=cmd_brief)
 
     for name, func, help_text in (
@@ -213,6 +219,8 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "run":
             p.add_argument("--approve", required=True, help="The approval code printed by plan")
             p.add_argument("--again", action="store_true", help="Pay for a new test even though one is attached")
+            p.add_argument("--operator", choices=tuple(runner.OPERATORS), default=None,
+                           help=f"Who approved this spend and is running it (default: ${runner.OPERATOR_ENV})")
         p.set_defaults(func=func)
 
     status = sub.add_parser("status", help="Where a report stands and what comes next (read-only)")

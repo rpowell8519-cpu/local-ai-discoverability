@@ -157,7 +157,9 @@ with the page guards. `--like <test-id>` makes a re-test: the baseline tests' ex
 repeats, place-less questions before the Claude location fix). In Final Beta the baselines are chosen under
 "Earlier tests to compare with"; the runner's plan and outcome name them. Each question's label, intent and ratings are saved in
 `owner_context["question_details"]` and used in the run; an approval code works once, because saving or
-attaching makes a new revision. Its writes carry `created_by = "report_runner"`. Steps 4 to 6 stay in the page
+attaching makes a new revision. Its writes carry `created_by = "report_runner:<operator>"`: Rob or Luis
+(`OPERATORS`), from `--operator` or `FOUND_OPERATOR`, required for `brief --save` and `run` (Rob, 29 November
+2026: Luis may approve spend, on the same keys and payment methods). Steps 4 to 6 stay in the page
 until step 5's checks live in `src/`. Brief files hold client details and stay outside this repo.
 
 ### Repeats per question: 1, 3 or 5 (added 29 November 2026)

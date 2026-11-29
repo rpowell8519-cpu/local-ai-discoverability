@@ -68,6 +68,26 @@ RATINGS = ("Not rated", "1", "2", "3", "4", "5")
 # Must equal anthropic_provider.REQUIRED_SEARCH_VERSION, as the three paid-run pages check.
 EXPECTED_SEARCH_VERSION = 3
 CREATED_BY = "report_runner"
+# Who may run the runner and approve its spend (Rob, 29 November 2026: Luis may approve spend and uses the same API
+# keys and payment methods). Each save and attach is recorded as "report_runner:<operator>". Add a person here.
+OPERATORS = {"rob": "Rob", "luis": "Luis"}
+OPERATOR_ENV = "FOUND_OPERATOR"
+
+
+def resolve_operator(given: str | None, environ: Mapping[str, str] = os.environ) -> str:
+    """The person running a write (`--operator`, else FOUND_OPERATOR), or a PlanError saying how to name them."""
+
+    name = str(given or environ.get(OPERATOR_ENV) or "").strip().casefold()
+    if not name:
+        raise PlanError("Say who is running this: add --operator " + "|".join(OPERATORS)
+                        + f", or set {OPERATOR_ENV} once in your shell or .env")
+    if name not in OPERATORS:
+        raise PlanError(f"Unknown operator “{name}”. Known: {', '.join(OPERATORS)} (OPERATORS in src/report_runner.py)")
+    return name
+
+
+def created_by_for(operator: str) -> str:
+    return f"{CREATED_BY}:{operator}"
 # Claude was told the customer's location in its instructions from this date (AGENTS.md, "How each AI tool is
 # told the customer's location"). Its earlier answers to questions that name no place are not comparable.
 CLAUDE_LOCATION_FIX = date(2026, 11, 10)
@@ -730,6 +750,7 @@ def execute_plan(
     deps: RunDeps,
     progress: Callable[[int, int], None] | None = None,
     status: Callable[[str], None] | None = None,
+    created_by: str = CREATED_BY,
 ) -> RunOutcome:
     """Create, call, finalise and attach the paid test, exactly as the page's step 3 does."""
 
@@ -779,7 +800,7 @@ def execute_plan(
             ),
         )
     deps.attach_benchmark_revision(
-        target_google_place_id=plan.google_place_id, benchmark_run_id=run_id, created_by=CREATED_BY
+        target_google_place_id=plan.google_place_id, benchmark_run_id=run_id, created_by=created_by
     )
     message = ("The test is complete and attached. Next: website and review evidence (step 4) and the review "
                "(step 5) in the report generator.")
